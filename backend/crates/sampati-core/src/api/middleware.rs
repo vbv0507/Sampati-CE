@@ -32,6 +32,21 @@ fn extract_origin_from_headers(headers: &axum::http::HeaderMap) -> Option<String
     None
 }
 
+fn metric_method(method: &Method) -> &'static str {
+    match *method {
+        Method::GET => "GET",
+        Method::HEAD => "HEAD",
+        Method::POST => "POST",
+        Method::PUT => "PUT",
+        Method::PATCH => "PATCH",
+        Method::DELETE => "DELETE",
+        Method::OPTIONS => "OPTIONS",
+        Method::CONNECT => "CONNECT",
+        Method::TRACE => "TRACE",
+        _ => "OTHER",
+    }
+}
+
 /// Dashboard list/overview GETs whose JSON may be compressed and
 /// revalidated with an ETag. Everything else under /v1/ stays no-store:
 /// auth, secrets and downloads are never cached or compressed here.
@@ -421,7 +436,7 @@ pub async fn security_and_cors_middleware(
     let status_str = response.status().as_u16().to_string();
     state.metrics.inc(
         "sampati_http_requests_total",
-        &[("method", method.as_str()), ("status", &status_str)],
+        &[("method", metric_method(&method)), ("status", &status_str)],
     );
 
     let revalidatable =
@@ -500,4 +515,20 @@ pub async fn body_limit_middleware(
             .into_response();
     }
     next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Method, metric_method};
+
+    #[test]
+    fn custom_methods_share_one_metric_label() {
+        assert_eq!(metric_method(&Method::GET), "GET");
+        assert_eq!(metric_method(&Method::POST), "POST");
+
+        for name in ["CUSTOM-A", "CUSTOM-B", "get"] {
+            let method = Method::from_bytes(name.as_bytes()).unwrap();
+            assert_eq!(metric_method(&method), "OTHER");
+        }
+    }
 }
